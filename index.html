@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>義大利蜜月細節版地圖-多交通動畫版</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+  <style>
+    :root{
+      --bg:#f7f6f2;--surface:#fff;--surface2:#f1efe8;--text:#1f1d18;--muted:#6f6b63;
+      --border:#d9d3c8;--shadow:0 10px 30px rgba(0,0,0,.08);--primary:#0f6d73;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;height:100%}
+    body{
+      font-family:system-ui,-apple-system,sans-serif;
+      background:var(--bg);color:var(--text);
+    }
+    .app{
+      display:grid;grid-template-columns:420px 1fr;
+      height:100vh;overflow:hidden;
+    }
+    .panel{
+      background:var(--surface);border-right:1px solid var(--border);
+      padding:22px;overflow-y:auto;height:100vh;
+    }
+    .panel::-webkit-scrollbar{width:10px}
+    .panel::-webkit-scrollbar-thumb{background:#cfc7bb;border-radius:999px}
+    main{position:relative;height:100vh;overflow:hidden}
+    #map{height:100%;width:100%}
+
+    h1{margin:0 0 8px;font-size:2rem}
+    .sub{color:var(--muted);line-height:1.6;margin:0 0 14px}
+    .box,.days{
+      background:var(--surface2);border:1px solid var(--border);
+      border-radius:16px;padding:14px;margin-bottom:14px;box-shadow:var(--shadow);
+    }
+    .day-card{padding:12px;border-radius:12px;cursor:pointer}
+    .day-card:hover,.day-card.active{background:#fff}
+    .day-title{font-weight:700}
+    .places{margin-top:6px;color:var(--muted);font-size:.92rem;line-height:1.5}
+    .toolbar{
+      display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;
+    }
+    .toolbar button{
+      padding:10px 12px;border-radius:999px;border:1px solid var(--border);
+      background:#fff;cursor:pointer;
+    }
+    .toolbar .primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+
+    .playbar{
+      display:grid;grid-template-columns:2fr 1fr;gap:8px;margin:0 0 14px;
+    }
+    .playbar button{
+      padding:10px 12px;border-radius:12px;border:1px solid var(--border);
+      background:#fff;cursor:pointer;
+    }
+    .playbar .go{background:#102f31;color:#fff;border-color:#102f31}
+
+    .leaflet-popup-content{line-height:1.5}
+    .tag{
+      display:inline-block;padding:2px 8px;border-radius:999px;
+      color:#fff;font-size:.8rem;margin-bottom:6px;
+    }
+    .status{
+      position:absolute;left:16px;bottom:16px;z-index:500;
+      background:rgba(255,255,255,.92);border:1px solid var(--border);
+      box-shadow:var(--shadow);padding:10px 12px;border-radius:12px;
+      max-width:340px;font-size:.88rem;color:var(--muted);
+    }
+    .legend-row{
+      display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:.88rem;color:var(--muted);
+    }
+    .legend-chip{
+      display:inline-flex;align-items:center;gap:6px;
+      background:#fff;padding:6px 9px;border-radius:999px;border:1px solid var(--border);
+    }
+
+    .vehicle{
+      width:34px;height:34px;border-radius:999px;
+      display:flex;align-items:center;justify-content:center;
+      background:#102f31;color:#fff;border:2px solid #fff;
+      box-shadow:0 6px 18px rgba(0,0,0,.28);font-size:18px;
+    }
+    .pulse{animation:pulse 1.2s ease-in-out infinite}
+    @keyframes pulse{
+      0%,100%{transform:scale(1)}
+      50%{transform:scale(1.08)}
+    }
+
+    @media (max-width:900px){
+      .app{grid-template-columns:1fr;height:auto;overflow:visible}
+      .panel{height:auto;max-height:none;border-right:none;border-bottom:1px solid var(--border)}
+      main{height:68vh}
+      #map{height:100%}
+      .playbar{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <aside class="panel">
+    <h1>義大利蜜月細節版地圖</h1>
+    <p class="sub">
+      多交通工具動畫版：一天內可以依序出現巴士、火車、船與步行，
+      並讓鏡頭沿著路徑自動移動與縮放，較貼近實際遊記動線。
+    </p>
+    <div class="toolbar">
+      <button class="primary" id="showAll">顯示全部</button>
+      <button id="fitItaly">只看義大利段</button>
+    </div>
+    <div class="playbar">
+      <button class="go" id="playTrip">▶ 播放全程（依段落）</button>
+      <button id="pauseTrip">⏸ 暫停 / 重置</button>
+    </div>
+    <div class="box">
+      <strong>交通圖示說明</strong>
+      <p class="sub" style="margin:.5rem 0 0">
+        依你補充的實際體驗：佛羅倫斯→拿坡里為火車，拿坡里⇄卡布里為船，其他城際皆視為巴士，
+        城市內景點串聯則為步行。動畫會按段切換交通工具與視角。
+      </p>
+      <div class="legend-row">
+        <span class="legend-chip">✈️ 飛機：台北⇄杜拜⇄米蘭、羅馬⇄杜拜⇄台北</span>
+        <span class="legend-chip">🚌 巴士：北義、中義、南義城際與遊覽車</span>
+        <span class="legend-chip">🚆 火車：佛羅倫斯⇄拿坡里</span>
+        <span class="legend-chip">⛴️ 船：拿坡里⇄卡布里島、加達湖遊船（示意）</span>
+        <span class="legend-chip">🚶 步行：各城市內景點、老城區與廣場</span>
+      </div>
+    </div>
+    <section class="days" id="dayList"></section>
+  </aside>
+  <main>
+    <div id="map"></div>
+    <div class="status" id="statusBox">
+      待機中：可先點某一天查看靜態動線，或直接播放全程依段落看動畫。
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+// 以「段落」而非「一天」為單位的交通動畫設定
+// mode: plane / bus / train / ship / walk
+const segments = [
+  // DAY 1-2 台北→杜拜→米蘭（飛機）
+  {day:'DAY 1-2', label:'台北 → 杜拜',   mode:'plane', color:'#b91c1c', stops:[
+    {name:'桃園機場', lat:25.0797, lng:121.2342},
+    {name:'杜拜國際機場', lat:25.2532, lng:55.3657}
+  ]},
+  {day:'DAY 1-2', label:'杜拜 → 米蘭',   mode:'plane', color:'#b91c1c', stops:[
+    {name:'杜拜國際機場', lat:25.2532, lng:55.3657},
+    {name:'米蘭大教堂', lat:45.4641, lng:9.1919},
+    {name:'艾曼紐二世拱廊', lat:45.4659, lng:9.1901},
+    {name:'斯卡拉歌劇院', lat:45.4672, lng:9.1896},
+    {name:'Le Tre Gazzelle', lat:45.4645, lng:9.1887},
+    {name:'米蘭中央車站', lat:45.4854, lng:9.2045}
+  ]},
+
+  // DAY 3 米蘭→加達湖→西米歐尼→維洛納（巴士 + 船 + 步行）
+  {day:'DAY 3', label:'米蘭 → 加達湖', mode:'bus', color:'#c2410c', stops:[
+    {name:'米蘭', lat:45.4642, lng:9.19},
+    {name:'加達湖', lat:45.6049, lng:10.6351}
+  ]},
+  {day:'DAY 3', label:'加達湖遊船與西米歐尼', mode:'ship', color:'#c2410c', stops:[
+    {name:'加達湖', lat:45.6049, lng:10.6351},
+    {name:'西米歐尼', lat:45.4924, lng:10.6099}
+  ]},
+  {day:'DAY 3', label:'西米歐尼步行與維洛納', mode:'walk', color:'#c2410c', stops:[
+    {name:'西米歐尼', lat:45.4924, lng:10.6099},
+    {name:'維洛納競技場', lat:45.4386, lng:10.9946},
+    {name:'茱麗葉之家', lat:45.442, lng:10.9984},
+    {name:'百草廣場', lat:45.4429, lng:10.9997}
+  ]},
+
+  // DAY 4 維洛納 → 彩色島 → 威尼斯
+  {day:'DAY 4', label:'維洛納 → 威尼斯', mode:'bus', color:'#a16207', stops:[
+    {name:'維洛納', lat:45.4384, lng:10.9916},
+    {name:'威尼斯', lat:45.4408, lng:12.3155}
+  ]},
+  {day:'DAY 4', label:'威尼斯 → 彩色島布拉諾', mode:'ship', color:'#a16207', stops:[
+    {name:'威尼斯', lat:45.4408, lng:12.3155},
+    {name:'布拉諾島', lat:45.4854, lng:12.4164}
+  ]},
+  {day:'DAY 4', label:'威尼斯市區步行', mode:'walk', color:'#a16207', stops:[
+    {name:'布拉諾島', lat:45.4854, lng:12.4164},
+    {name:'里阿爾托橋', lat:45.4381, lng:12.3358},
+    {name:'聖馬可廣場', lat:45.4342, lng:12.3388},
+    {name:'嘆息橋', lat:45.4339, lng:12.3404},
+    {name:'總督宮', lat:45.4337, lng:12.3404},
+    {name:'威尼斯軍械庫', lat:45.4306, lng:12.3558},
+    {name:'聖馬可鐘樓', lat:45.4343, lng:12.3393},
+    {name:'花神咖啡館', lat:45.4338, lng:12.3375}
+  ]},
+
+  // DAY 5 威尼斯 → 梅斯特雷 → 托斯卡尼莊園旅館 → 西恩納（巴士）
+  {day:'DAY 5', label:'威尼斯 → 梅斯特雷 → 托斯卡尼', mode:'bus', color:'#15803d', stops:[
+    {name:'威尼斯', lat:45.4408, lng:12.3155},
+    {name:'梅斯特雷', lat:45.4937, lng:12.2425},
+    {name:'托斯卡尼莊園旅館', lat:43.3188, lng:11.3308},
+    {name:'西恩納', lat:43.3188, lng:11.3308}
+  ]},
+
+  // DAY 6 聖吉米尼亞諾 → The Mall → 西恩納
+  {day:'DAY 6', label:'莊園 → 聖吉米尼亞諾 → The Mall', mode:'bus', color:'#0f766e', stops:[
+    {name:'托斯卡尼莊園旅館', lat:43.3188, lng:11.3308},
+    {name:'聖吉米尼亞諾', lat:43.467, lng:11.0438},
+    {name:'The Mall Firenze', lat:43.7246, lng:11.4745}
+  ]},
+  {day:'DAY 6', label:'西恩納老城步行', mode:'walk', color:'#0f766e', stops:[
+    {name:'The Mall Firenze', lat:43.7246, lng:11.4745},
+    {name:'西恩納主教座堂', lat:43.3177, lng:11.3289},
+    {name:'貝殼廣場', lat:43.3186, lng:11.3306}
+  ]},
+
+  // DAY 7 五漁村 → 比薩 → 佛羅倫斯
+  {day:'DAY 7', label:'托斯卡尼 → 五漁村', mode:'bus', color:'#0369a1', stops:[
+    {name:'西恩納', lat:43.3188, lng:11.3308},
+    {name:'五漁村', lat:44.127, lng:9.7093},
+    {name:'蒙特羅索', lat:44.1488, lng:9.6544}
+  ]},
+  {day:'DAY 7', label:'五漁村步行', mode:'walk', color:'#0369a1', stops:[
+    {name:'蒙特羅索', lat:44.1488, lng:9.6544}
+  ]},
+  {day:'DAY 7', label:'五漁村 → 比薩 → 佛羅倫斯', mode:'bus', color:'#0369a1', stops:[
+    {name:'蒙特羅索', lat:44.1488, lng:9.6544},
+    {name:'比薩斜塔', lat:43.723, lng:10.3966},
+    {name:'奇蹟廣場', lat:43.7231, lng:10.3945},
+    {name:'佛羅倫斯', lat:43.7696, lng:11.2558}
+  ]},
+
+  // DAY 8 佛羅倫斯市區步行 + 火車到拿坡里
+  {day:'DAY 8', label:'佛羅倫斯市區步行', mode:'walk', color:'#4338ca', stops:[
+    {name:'佛羅倫斯聖母百花大教堂', lat:43.7731, lng:11.256},
+    {name:'領主廣場', lat:43.7699, lng:11.2555},
+    {name:'老橋', lat:43.768, lng:11.2531},
+    {name:'米開朗基羅廣場', lat:43.7629, lng:11.2651}
+  ]},
+  {day:'DAY 8', label:'佛羅倫斯 → 拿坡里（火車）', mode:'train', color:'#4338ca', stops:[
+    {name:'佛羅倫斯', lat:43.7696, lng:11.2558},
+    {name:'拿坡里', lat:40.8518, lng:14.2681}
+  ]},
+
+  // DAY 9 拿坡里 → 卡布里島 → 藍洞 → 索倫托
+  {day:'DAY 9', label:'拿坡里 → 卡布里島（船）', mode:'ship', color:'#7c3aed', stops:[
+    {name:'拿坡里', lat:40.8518, lng:14.2681},
+    {name:'卡布里島', lat:40.5532, lng:14.2222}
+  ]},
+  {day:'DAY 9', label:'卡布里島與藍洞', mode:'ship', color:'#7c3aed', stops:[
+    {name:'卡布里島', lat:40.5532, lng:14.2222},
+    {name:'藍洞', lat:40.5629, lng:14.2171},
+    {name:'奧古斯都花園', lat:40.5475, lng:14.2426}
+  ]},
+  {day:'DAY 9', label:'卡布里島 → 索倫托（船）', mode:'ship', color:'#7c3aed', stops:[
+    {name:'卡布里島', lat:40.5532, lng:14.2222},
+    {name:'索倫托', lat:40.6263, lng:14.3758}
+  ]},
+
+  // DAY 10 索倫托 → 阿瑪菲 → 波西塔諾 → 龐貝 → 羅馬（巴士）
+  {day:'DAY 10', label:'阿瑪菲海岸與龐貝', mode:'bus', color:'#be185d', stops:[
+    {name:'索倫托', lat:40.6263, lng:14.3758},
+    {name:'阿瑪菲', lat:40.634, lng:14.6027},
+    {name:'波西塔諾', lat:40.6281, lng:14.4849},
+    {name:'龐貝古城', lat:40.746, lng:14.4989},
+    {name:'羅馬', lat:41.9028, lng:12.4964}
+  ]},
+
+  // DAY 11 羅馬市區 + 梵蒂岡（步行）
+  {day:'DAY 11', label:'羅馬市區與梵蒂岡步行', mode:'walk', color:'#9f1239', stops:[
+    {name:'羅馬競技場', lat:41.8902, lng:12.4922},
+    {name:'君士坦丁凱旋門', lat:41.8898, lng:12.4923},
+    {name:'威尼斯廣場', lat:41.8958, lng:12.4823},
+    {name:'許願池', lat:41.9009, lng:12.4833},
+    {name:'西班牙廣場', lat:41.9059, lng:12.4823},
+    {name:'梵蒂岡博物館', lat:41.9065, lng:12.4536},
+    {name:'聖彼得大教堂', lat:41.9022, lng:12.4539},
+    {name:'納沃納廣場', lat:41.8992, lng:12.4731}
+  ]},
+
+  // DAY 12-13 羅馬 → 杜拜 → 桃園（飛機）
+  {day:'DAY 12-13', label:'羅馬 → 杜拜', mode:'plane', color:'#475569', stops:[
+    {name:'羅馬競技場', lat:41.8902, lng:12.4922},
+    {name:'羅馬機場', lat:41.8003, lng:12.2389},
+    {name:'杜拜國際機場', lat:25.2532, lng:55.3657}
+  ]},
+  {day:'DAY 12-13', label:'杜拜 → 桃園', mode:'plane', color:'#475569', stops:[
+    {name:'杜拜國際機場', lat:25.2532, lng:55.3657},
+    {name:'桃園機場', lat:25.0797, lng:121.2342}
+  ]}
+];
+
+const modeEmoji = { plane:'✈️', bus:'🚌', train:'🚆', ship:'⛴️', walk:'🚶' };
+const modeLabel = { plane:'飛機', bus:'巴士', train:'火車', ship:'船', walk:'步行' };
+
+const map = L.map('map', { zoomControl: true }).setView([42.6, 12.4], 6);
+L.tileLayer(
+  'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  { subdomains:'abcd', maxZoom:20,
+    attribution:'&copy; OpenStreetMap contributors &copy; CARTO' }
+).addTo(map);
+
+const dayList   = document.getElementById('dayList');
+const statusBox = document.getElementById('statusBox');
+
+const dayGroups = new Map(); // day -> {color, layers:[], segments:[]}
+const allPts    = [];
+
+function ensureDay(day, color) {
+  if (!dayGroups.has(day)) dayGroups.set(day, {color, layers:[], segments:[]});
+  return dayGroups.get(day);
+}
+
+// 建立靜態標記和每段 polyline
+segments.forEach(seg => {
+  const g   = L.layerGroup();
+  const pts = seg.stops.map(s => [s.lat, s.lng]);
+  pts.forEach(p => allPts.push(p));
+
+  L.polyline(pts, {
+    color: seg.color,
+    weight: 3,
+    opacity: 0.55,
+    dashArray: seg.mode === 'walk' ? '4 8' : ''
+  }).addTo(g);
+
+  seg.stops.forEach((s,i) => {
+    const icon = L.divIcon({
+      className:'',
+      html:`<div style="width:18px;height:18px;border-radius:999px;background:${seg.color};opacity:.9;color:#fff;font:700 11px system-ui;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 3px 9px rgba(0,0,0,.2)">${i+1}</div>`,
+      iconSize:[18,18],iconAnchor:[9,9]
+    });
+    L.marker([s.lat,s.lng],{icon}).bindPopup(
+      `<div><div class="tag" style="background:${seg.color}">${seg.day} ${modeEmoji[seg.mode]} ${modeLabel[seg.mode]}</div>`+
+      `<strong>${s.name}</strong><br><span style="color:#6f6b63">${seg.label}</span></div>`
+    ).addTo(g);
+  });
+
+  g.addTo(map);
+  const bounds = L.latLngBounds(pts);
+  const d = ensureDay(seg.day, seg.color);
+  d.layers.push({group:g,bounds});
+  d.segments.push({mode:seg.mode,color:seg.color,label:seg.label,stops:seg.stops,bounds});
+});
+
+// 左側每天摘要卡片
+Array.from(dayGroups.entries()).forEach(([day,info]) => {
+  const el = document.createElement('div');
+  el.className   = 'day-card';
+  el.dataset.day = day;
+  const modes = Array.from(new Set(info.segments.map(s => modeEmoji[s.mode]))).join(' ');
+  const firstSeg = info.segments[0];
+  const places = info.segments.flatMap(s => s.stops.map(p=>p.name));
+  el.innerHTML =
+    `<div class="day-title" style="color:${info.color}">${day} ${modes}</div>`+
+    `<div class="places">`+
+    `${firstSeg ? firstSeg.label : ''}<br>`+
+    `${places.slice(0,6).join('、')}${places.length>6?'…':''}`+
+    `</div>`;
+  el.onclick = () => focusDay(day);
+  dayList.appendChild(el);
+});
+
+let activeAnimMarker = null;
+let activeTrail      = null;
+let playToken        = 0;
+let playing          = false;
+
+function stopAnimationVisual(){
+  if(activeAnimMarker){map.removeLayer(activeAnimMarker);activeAnimMarker=null;}
+  if(activeTrail){map.removeLayer(activeTrail);activeTrail=null;}
+}
+
+function vehicleIcon(mode){
+  return L.divIcon({
+    className:'',
+    html:`<div class="vehicle pulse">${modeEmoji[mode]||'🚌'}</div>`,
+    iconSize:[34,34],iconAnchor:[17,17]
+  });
+}
+
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+function interp(a,b,t){return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];}
+
+function modeZoom(mode){
+  if(mode==='walk')  return 14;
+  if(mode==='ship')  return 11;
+  if(mode==='train') return 8.5;
+  if(mode==='plane') return 6;
+  return 9;
+}
+
+function focusDay(day){
+  document.querySelectorAll('.day-card')
+    .forEach(el=>el.classList.toggle('active',el.dataset.day===day));
+
+  dayGroups.forEach((info,d)=>{
+    info.layers.forEach(l=>{
+      if(d===day){
+        if(!map.hasLayer(l.group)) l.group.addTo(map);
+      } else if(map.hasLayer(l.group)){
+        map.removeLayer(l.group);
+      }
+    });
+  });
+
+  const info = dayGroups.get(day);
+  if(info && info.layers.length){
+    // 這裡改用新的 bounds 物件，避免 clone() 失敗
+    let b = null;
+    info.layers.forEach(l=>{
+      b = b ? b.extend(l.bounds) : L.latLngBounds(l.bounds.getSouthWest(), l.bounds.getNorthEast());
+    });
+    if(b) map.fitBounds(b.pad(0.2));
+  }
+}
+
+function showAll(){
+  document.querySelectorAll('.day-card').forEach(el=>el.classList.remove('active'));
+  dayGroups.forEach(info=>info.layers.forEach(l=>{
+    if(!map.hasLayer(l.group)) l.group.addTo(map);
+  }));
+  if(allPts.length) map.fitBounds(L.latLngBounds(allPts).pad(.12));
+}
+
+async function animateSegment(seg, token){
+  stopAnimationVisual();
+  const pts = seg.stops.map(s=>[s.lat,s.lng]);
+  if(pts.length<2) return;
+
+  activeTrail = L.polyline([],{
+    color:seg.color,
+    weight:6,
+    opacity:.9,
+    dashArray:seg.mode==='walk'?'6 10':(seg.mode==='plane'?'10 12':''),
+    lineCap:'round'
+  }).addTo(map);
+
+  activeAnimMarker = L.marker(pts[0],{icon:vehicleIcon(seg.mode)}).addTo(map);
+
+  const stepsBase = seg.mode==='plane'?80:(seg.mode==='walk'?60:50);
+
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i], b=pts[i+1];
+    for(let s=0;s<=stepsBase;s++){
+      if(token!==playToken) return;
+      const t=s/stepsBase;
+      const pos=interp(a,b,t);
+      activeAnimMarker.setLatLng(pos);
+      activeTrail.addLatLng(pos);
+      if(s%8===0){
+        map.panTo(pos,{animate:true,duration:0.25});
+      }
+      await sleep(seg.mode==='plane'?26:(seg.mode==='walk'?70:45));
+    }
+  }
+}
+
+async function playTrip(){
+  pauseTrip(false);
+  playing=true;
+  const token=++playToken;
+  const ordered = segments;
+
+  for(const seg of ordered){
+    if(token!==playToken) return;
+
+    focusDay(seg.day);
+
+    const bounds = L.latLngBounds(seg.stops.map(s=>[s.lat,s.lng]));
+    const center = bounds.getCenter();
+    const z = modeZoom(seg.mode);
+    map.setView(center,z,{animate:true});
+
+    statusBox.textContent =
+      `播放中：${seg.day}｜${modeLabel[seg.mode]}｜${seg.label}，經過 `+
+      seg.stops.map(s=>s.name).join('、');
+
+    await sleep(350);
+    await animateSegment(seg,token);
+    await sleep(250);
+  }
+
+  statusBox.textContent='播放完成：已依段落跑完整趟義大利蜜月動線。';
+  playing=false;
+  stopAnimationVisual();
+  showAll();
+}
+
+function pauseTrip(reset=true){
+  playToken++;playing=false;stopAnimationVisual();
+  if(reset){
+    statusBox.textContent='已暫停：可重新播放，或點某一天查看該日所有段落。';
+  }
+}
+
+document.getElementById('showAll').onclick=()=>{
+  pauseTrip(false);showAll();
+  statusBox.textContent='已顯示全部天數與路線段落。';
+};
+
+document.getElementById('fitItaly').onclick=()=>{
+  pauseTrip(false);
+  const pts = allPts.filter(p=>p[1]<20 && p[0]>35);
+  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.12));
+  statusBox.textContent='已聚焦義大利段，排除台灣與杜拜的航線。';
+};
+
+document.getElementById('playTrip').onclick=playTrip;
+document.getElementById('pauseTrip').onclick=()=>pauseTrip(true);
+
+showAll();
+</script>
+</body>
+</html>
